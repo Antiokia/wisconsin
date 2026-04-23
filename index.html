@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Prueba Wisconsin</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,sans-serif;background:#f5f5f3;color:#1a1a1a;min-height:100vh;display:flex;justify-content:center;align-items:flex-start;padding:2rem 1rem}
+.wrap{width:100%;max-width:580px}
+.screen{display:none}.screen.active{display:block}
+h1{font-size:22px;font-weight:500;margin-bottom:.5rem}
+p{font-size:15px;color:#555;line-height:1.6}
+button{cursor:pointer;border:1px solid #ccc;background:transparent;border-radius:8px;padding:10px 24px;font-size:15px;color:#1a1a1a;transition:background .15s}
+button:hover{background:#e8e8e8}
+button:active{transform:scale(.98)}
+.btn-primary{background:#1a1a1a;color:#fff;border-color:transparent}
+.btn-primary:hover{opacity:.85;background:#1a1a1a}
+.card-grid{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin:1.5rem 0}
+.card{width:90px;height:110px;border:1.5px solid #ddd;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:#fff;transition:border-color .15s,transform .15s;cursor:pointer}
+.card:hover{border-color:#999;transform:translateY(-2px)}
+.card.stim{cursor:default;transform:none!important;border-color:#ccc}
+.card.stim:hover{border-color:#ccc}
+.feedback{font-size:16px;font-weight:500;min-height:28px;text-align:center;margin:.75rem 0;transition:opacity .3s}
+.feedback.correct{color:#2e7d32}
+.feedback.incorrect{color:#c62828}
+.stats{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:1.5rem}
+.stat{background:#ececea;border-radius:8px;padding:.5rem .85rem;text-align:center;min-width:80px}
+.stat-label{font-size:11px;color:#888;text-transform:uppercase;letter-spacing:.04em}
+.stat-val{font-size:18px;font-weight:500;margin-top:2px}
+.result-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:1.5rem 0}
+.rule-hint{font-size:13px;color:#999;text-align:center;margin-top:.25rem}
+.section-label{font-size:13px;color:#777;margin-bottom:.5rem;text-align:center}
+.divider{border:none;border-top:1px solid #e0e0e0;margin:1.25rem 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<!-- WELCOME -->
+<div id="screen-welcome" class="screen active">
+  <h1>Prueba Wisconsin de Clasificación de Tarjetas</h1>
+  <p style="margin:.75rem 0 1.25rem">Verás 4 tarjetas estímulo en la parte superior. Tu tarea es seleccionar cuál de las 4 corresponde a la tarjeta que aparece abajo.</p>
+  <p style="margin-bottom:1.25rem">La clasificación puede basarse en <strong>color</strong>, <strong>forma</strong> o <strong>número</strong>. Recibirás retroalimentación inmediata, pero nunca se te dirá cuál es la regla activa. Debes descubrirla tú mismo.</p>
+  <p style="margin-bottom:1.5rem">El test termina al completar <strong>6 categorías</strong> (10 aciertos consecutivos cada una) o al usar las <strong>128 tarjetas</strong>.</p>
+  <button class="btn-primary" onclick="startGame()">Comenzar</button>
+</div>
+
+<!-- GAME -->
+<div id="screen-game" class="screen">
+  <div class="stats" id="stats-bar"></div>
+  <p class="section-label">Tarjetas de referencia</p>
+  <div class="card-grid" id="stim-cards"></div>
+  <hr class="divider">
+  <p class="section-label">Selecciona a cuál corresponde esta tarjeta</p>
+  <div class="card-grid" id="current-card-display"></div>
+  <div class="feedback" id="feedback"></div>
+  <div class="card-grid" id="choice-cards"></div>
+  <p class="rule-hint" id="rule-hint"></p>
+</div>
+
+<!-- RESULTS -->
+<div id="screen-results" class="screen">
+  <h1>Resultados</h1>
+  <p style="margin:.5rem 0 1.25rem;color:#555">Resumen de tu desempeño en la prueba.</p>
+  <div class="result-grid" id="result-grid"></div>
+  <hr class="divider">
+  <div id="result-interp" style="font-size:14px;color:#555;line-height:1.7;margin-bottom:1.5rem"></div>
+  <button class="btn-primary" onclick="resetGame()">Repetir prueba</button>
+</div>
+
+</div>
+<script>
+const COLORS=['rojo','verde','azul','amarillo'];
+const SHAPES=['triangulo','estrella','cruz','circulo'];
+const RULES=['color','forma','numero'];
+const COLOR_HEX={rojo:'#D85A30',verde:'#1D9E75',azul:'#378ADD',amarillo:'#BA7517'};
+
+const STIM_DEFS=[
+  {color:'rojo',  shape:'triangulo',num:1},
+  {color:'verde', shape:'estrella',  num:2},
+  {color:'azul',  shape:'cruz',      num:3},
+  {color:'amarillo',shape:'circulo', num:4},
+];
+
+function cardHTML(color,shape,num){
+  const c=COLOR_HEX[color],s=32,pad=s*.1;
+  const shapes=[];
+  for(let i=0;i<num;i++){
+    let svg='';
+    if(shape==='circulo') svg=`<circle cx="${s/2}" cy="${s/2}" r="${s*.38}" fill="${c}"/>`;
+    else if(shape==='triangulo') svg=`<polygon points="${s/2},${pad} ${s-pad},${s-pad} ${pad},${s-pad}" fill="${c}"/>`;
+    else if(shape==='estrella'){const cx=s/2,cy=s/2,R=s*.42,r=s*.18;let pts='';for(let j=0;j<10;j++){const a=Math.PI/5*j-Math.PI/2,rad=j%2===0?R:r;pts+=`${cx+rad*Math.cos(a)},${cy+rad*Math.sin(a)} `;}svg=`<polygon points="${pts}" fill="${c}"/>`;}
+    else if(shape==='cruz'){const t=s*.25,e=s*.88,o=s*.06;svg=`<rect x="${o}" y="${s/2-t/2}" width="${e}" height="${t}" fill="${c}"/><rect x="${s/2-t/2}" y="${o}" width="${t}" height="${e}" fill="${c}"/>`;}
+    shapes.push(`<svg width="${s}" height="${s}" viewBox="0 0 ${s} ${s}">${svg}</svg>`);
+  }
+  return shapes.join('');
+}
+
+function shuffle(arr){for(let i=arr.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]];}return arr;}
+
+function buildDeck(){
+  const d=[];
+  for(const c of COLORS) for(const s of SHAPES) for(const n of [1,2,3,4]) d.push({color:c,shape:s,num:n});
+  const full=[];while(full.length<128){shuffle(d);full.push(...d);}
+  return full.slice(0,128);
+}
+
+let deck=[],deckIdx=0,rule='',prevRule='',consec=0,cats=0;
+let totalCorrect=0,totalErr=0,persevErr=0,waitFeedback=false;
+let firstCatTrials=0,firstCatDone=false,trialCount=0;
+
+function pickRule(){let r;do{r=RULES[Math.floor(Math.random()*RULES.length)];}while(r===rule);prevRule=rule;rule=r;}
+
+function startGame(){
+  deck=buildDeck();deckIdx=0;rule=RULES[0];prevRule='';
+  consec=0;cats=0;totalCorrect=0;totalErr=0;persevErr=0;
+  firstCatDone=false;firstCatTrials=0;trialCount=0;waitFeedback=false;
+  show('game');render();
+}
+
+function resetGame(){startGame();}
+
+function show(s){document.querySelectorAll('.screen').forEach(el=>el.classList.remove('active'));document.getElementById('screen-'+s).classList.add('active');}
+
+function render(){
+  renderStats();
+  document.getElementById('stim-cards').innerHTML=STIM_DEFS.map(c=>`<div class="card stim">${cardHTML(c.color,c.shape,c.num)}</div>`).join('');
+  const cur=deck[deckIdx];
+  document.getElementById('current-card-display').innerHTML=`<div class="card stim" style="border:2px solid #999">${cardHTML(cur.color,cur.shape,cur.num)}</div>`;
+  document.getElementById('feedback').textContent='';
+  document.getElementById('feedback').className='feedback';
+  document.getElementById('choice-cards').innerHTML=STIM_DEFS.map((s,i)=>`<div class="card" onclick="choose(${i})">${cardHTML(s.color,s.shape,s.num)}</div>`).join('');
+  document.getElementById('rule-hint').textContent=`Tarjeta ${deckIdx+1} de 128 — Categorías: ${cats}/6`;
+}
+
+function renderStats(){
+  document.getElementById('stats-bar').innerHTML=[
+    {l:'Aciertos',v:totalCorrect},{l:'Errores',v:totalErr},
+    {l:'Perseverativos',v:persevErr},{l:'Categorías',v:cats+'/6'},{l:'Consecutivos',v:consec},
+  ].map(s=>`<div class="stat"><div class="stat-label">${s.l}</div><div class="stat-val">${s.v}</div></div>`).join('');
+}
+
+function choose(i){
+  if(waitFeedback)return;
+  waitFeedback=true;
+  const cur=deck[deckIdx],stim=STIM_DEFS[i];
+  let correct=rule==='color'?cur.color===stim.color:rule==='forma'?cur.shape===stim.shape:cur.num===stim.num;
+  if(!correct&&prevRule){
+    const pc=prevRule==='color'?cur.color===stim.color:prevRule==='forma'?cur.shape===stim.shape:cur.num===stim.num;
+    if(pc)persevErr++;
+  }
+  trialCount++;if(!firstCatDone)firstCatTrials++;
+  const fb=document.getElementById('feedback');
+  if(correct){
+    totalCorrect++;consec++;fb.textContent='Correcto ✓';fb.className='feedback correct';
+    if(consec>=10){cats++;if(!firstCatDone)firstCatDone=true;consec=0;if(cats>=6){deckIdx++;setTimeout(endGame,800);return;}pickRule();}
+  } else {
+    totalErr++;consec=0;fb.textContent='Incorrecto ✗';fb.className='feedback incorrect';
+  }
+  deckIdx++;
+  if(deckIdx>=128){setTimeout(endGame,800);return;}
+  setTimeout(()=>{waitFeedback=false;render();},700);
+}
+
+function endGame(){
+  show('results');
+  const metrics=[
+    {l:'Aciertos totales',v:totalCorrect},{l:'Errores totales',v:totalErr},
+    {l:'Errores perseverativos',v:persevErr},{l:'Categorías completadas',v:cats+'/6'},
+    {l:'Tarjetas usadas',v:deckIdx},{l:'Intentos 1ª categoría',v:firstCatDone?firstCatTrials:'—'},
+  ];
+  document.getElementById('result-grid').innerHTML=metrics.map(m=>`<div class="stat"><div class="stat-label">${m.l}</div><div class="stat-val">${m.v}</div></div>`).join('');
+  const pct=Math.round(persevErr/Math.max(totalErr,1)*100);
+  document.getElementById('result-interp').innerHTML=`Completaste <strong>${cats}</strong> de 6 categorías usando <strong>${deckIdx}</strong> tarjetas. Los errores perseverativos representan el <strong>${pct}%</strong> de tus errores totales. Un porcentaje elevado puede indicar dificultad para inhibir respuestas previas. Para una interpretación clínica, consulta a un profesional de la salud mental.`;
+}
+</script>
+</body>
+</html>
